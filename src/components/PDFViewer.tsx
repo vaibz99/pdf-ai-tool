@@ -1,6 +1,12 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { ChevronLeft, ChevronRight, RotateCcw, FolderOpen, Upload } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
+import type {
+  PDFDocumentProxy,
+  TextContent,
+  TextItem,
+  RenderParameters
+} from 'pdfjs-dist/types/src/display/api';
 import 'pdfjs-dist/build/pdf.worker.entry';
 
 // Configure PDF.js worker
@@ -11,7 +17,6 @@ interface PDFViewerProps {
   setCurrentPage: (page: number) => void;
   totalPages: number;
   setTotalPages: (total: number) => void;
-  selectedText: string;
   setSelectedText: (text: string) => void;
   selection: {x: number, y: number, width: number, height: number} | null;
   setSelection: (selection: {x: number, y: number, width: number, height: number} | null) => void;
@@ -25,7 +30,6 @@ export default function PDFViewer({
   setCurrentPage,
   totalPages,
   setTotalPages,
-  selectedText,
   setSelectedText,
   selection,
   setSelection,
@@ -36,16 +40,16 @@ export default function PDFViewer({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [pdfDocument, setPdfDocument] = useState<any>(null);
-  const [pageTexts, setPageTexts] = useState<Map<number, any>>(new Map());
+  const [pdfDocument, setPdfDocument] = useState<PDFDocumentProxy | null>(null);
+  const [pageTexts, setPageTexts] = useState<Map<number, TextContent>>(new Map());
   const [isLoading, setIsLoading] = useState(true);
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({x: 0, y: 0});
   const [scale, setScale] = useState(1.5);
-  const [viewport, setViewport] = useState<any>(null);
+  const [viewport, setViewport] = useState<any | null>(null);
   const [availablePDFs, setAvailablePDFs] = useState<Array<{name: string, file: File}>>([]);
   const [currentPDFName, setCurrentPDFName] = useState('sample.pdf');
-  const [folderHandle, setFolderHandle] = useState<FileSystemDirectoryHandle | null>(null);
+  // Removed unused folder handle state
   const [supportsFileSystemAccess, setSupportsFileSystemAccess] = useState(false);
 
   // Check File System Access API support
@@ -76,7 +80,7 @@ export default function PDFViewer({
       setIsLoading(true);
       onPDFChange(); // Clear previous state
       
-      let pdf;
+      let pdf: PDFDocumentProxy;
       if (typeof source === 'string') {
         pdf = await pdfjsLib.getDocument(source).promise;
       } else {
@@ -90,7 +94,7 @@ export default function PDFViewer({
       setCurrentPDFName(filename || 'document.pdf');
       
       // Preload all page texts for search functionality
-      const texts = new Map();
+      const texts = new Map<number, TextContent>();
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
         const textContent = await page.getTextContent();
@@ -98,8 +102,9 @@ export default function PDFViewer({
       }
       setPageTexts(texts);
       setIsLoading(false);
-    } catch (error) {
-      console.error('Error loading PDF:', error);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error('Error loading PDF:', message);
       setIsLoading(false);
     }
   };
@@ -113,7 +118,6 @@ export default function PDFViewer({
 
     try {
       const dirHandle = await (window as any).showDirectoryPicker();
-      setFolderHandle(dirHandle);
       
       // Store handle reference (note: actual persistence requires more complex implementation)
       localStorage.setItem('pdf-folder-handle', 'stored');
@@ -133,9 +137,10 @@ export default function PDFViewer({
       if (pdfFiles.length > 0) {
         await loadPDF(pdfFiles[0].file, pdfFiles[0].name);
       }
-    } catch (error) {
-      if (error.name !== 'AbortError') {
-        console.error('Error selecting folder:', error);
+    } catch (err) {
+      const name = (err as any)?.name;
+      if (name !== 'AbortError') {
+        console.error('Error selecting folder:', err);
       }
     }
   };
@@ -178,7 +183,7 @@ export default function PDFViewer({
       canvas.height = viewport.height;
       canvas.width = viewport.width;
       
-      const renderContext = {
+      const renderContext: RenderParameters = {
         canvasContext: context,
         viewport,
       };
@@ -200,7 +205,7 @@ export default function PDFViewer({
     const query = searchQuery.toLowerCase();
 
     pageTexts.forEach((textContent, pageNum) => {
-      const fullText = textContent.items.map((item: any) => item.str).join(' ');
+      const fullText = textContent.items.map((item) => (item as TextItem).str).join(' ');
       if (fullText.toLowerCase().includes(query)) {
         // Find context around the match
         const index = fullText.toLowerCase().indexOf(query);
@@ -262,27 +267,33 @@ export default function PDFViewer({
     if (!textContent) return;
 
     const selectedItems: Array<{str: string, fontSize: number, y: number}> = [];
-    
-    textContent.items.forEach((item: any) => {
-      // Calculate bounding box for this text item
-      const transform = item.transform;
-      const x = transform[4];
-      const y = viewport.height - transform[5]; // PDF coordinates are bottom-up
-      const width = item.width;
-      const height = item.height || 12; // Fallback height
-      
-      // Check overlap with selection (at least 30% overlap for inclusion)
+
+    textContent.items.forEach((item) => {
+      const textItem = item as TextItem;
+      const t = textItem.transform; // [a, b, c, d, e, f]
+      const x = t[4];
+      const yTopDown = (viewport ? (viewport as any).height : 0) - t[5];
+      const width = (textItem as any).width || Math.abs(t[0]) || 0;
+      const height = (textItem as any).height || Math.abs(t[3]) || 12;
+
+      // Center inclusion
+      const centerX = x + width / 2;
+      const centerY = yTopDown + height / 2;
+      const withinX = centerX >= selection.x && centerX <= (selection.x + selection.width);
+      const withinY = centerY >= selection.y && centerY <= (selection.y + selection.height);
+
+      // Overlap ratio inclusion (tolerant)
       const overlapX = Math.max(0, Math.min(selection.x + selection.width, x + width) - Math.max(selection.x, x));
-      const overlapY = Math.max(0, Math.min(selection.y + selection.height, y + height) - Math.max(selection.y, y));
+      const overlapY = Math.max(0, Math.min(selection.y + selection.height, yTopDown + height) - Math.max(selection.y, yTopDown));
       const overlapArea = overlapX * overlapY;
-      const itemArea = width * height;
+      const itemArea = width * height || 1;
       const overlapRatio = overlapArea / itemArea;
-      
-      if (overlapRatio >= 0.3) {
+
+      if ((withinX && withinY) || overlapRatio >= 0.1) {
         selectedItems.push({
-          str: item.str,
-          fontSize: item.height || 12,
-          y: y // Store y position for sorting
+          str: textItem.str,
+          fontSize: height,
+          y: yTopDown
         });
       }
     });
@@ -302,7 +313,12 @@ export default function PDFViewer({
       return !isLargeHeading || (headingCount / totalItems > 0.5) || totalItems <= 3;
     });
     
-    const extractedText = filteredItems.map(item => item.str).join(' ').trim();
+    const extractedText = filteredItems
+      .map(item => item.str)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
     setSelectedText(extractedText);
   }, [isDragging, selection, pageTexts, currentPage, viewport, setSelectedText]);
 

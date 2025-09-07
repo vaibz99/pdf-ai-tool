@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Moon, Sun, Search, FileText, Zap } from 'lucide-react';
+import { Moon, Sun, Search, FileText } from 'lucide-react';
 import PDFViewer from './components/PDFViewer';
 import SearchPanel from './components/SearchPanel';
 import QuestionPanel from './components/QuestionPanel';
@@ -14,7 +14,7 @@ function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Array<{text: string, page: number}>>([]);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [apiMode, setApiMode] = useState<'fallback' | 'openai' | 'anthropic'>('fallback');
+  const [apiMode, setApiMode] = useState<'fallback' | 'gemini' | 'groq'>('gemini');
 
   // Load theme from localStorage
   useEffect(() => {
@@ -33,14 +33,14 @@ function App() {
 
   // Load API mode from localStorage
   useEffect(() => {
-    const savedApiMode = localStorage.getItem('pdf-tool-api-mode') as 'fallback' | 'openai' | 'anthropic' | null;
+    const savedApiMode = localStorage.getItem('pdf-tool-api-mode') as 'fallback' | 'gemini' | 'groq' | null;
     if (savedApiMode) {
       setApiMode(savedApiMode);
     }
   }, []);
 
   // Save API mode to localStorage
-  const handleApiModeChange = (mode: 'fallback' | 'openai' | 'anthropic') => {
+  const handleApiModeChange = (mode: 'fallback' | 'gemini' | 'groq') => {
     setApiMode(mode);
     localStorage.setItem('pdf-tool-api-mode', mode);
   };
@@ -110,7 +110,6 @@ function App() {
               setCurrentPage={setCurrentPage}
               totalPages={totalPages}
               setTotalPages={setTotalPages}
-              selectedText={selectedText}
               setSelectedText={setSelectedText}
               selection={selection}
               setSelection={setSelection}

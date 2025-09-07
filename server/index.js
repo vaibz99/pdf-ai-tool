@@ -1,6 +1,8 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import { createGeminiClient } from './providers/geminiClient.js';
+import { createGroqClient } from './providers/groqClient.js';
 import NodeCache from 'node-cache';
 import { OpenAI } from 'openai';
 import Anthropic from '@anthropic-ai/sdk';
@@ -26,6 +28,9 @@ const openai = process.env.OPENAI_API_KEY ? new OpenAI({
 const anthropic = process.env.ANTHROPIC_API_KEY ? new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
 }) : null;
+
+const gemini = process.env.GEMINI_API_KEY ? createGeminiClient(process.env.GEMINI_API_KEY) : null;
+const groq = process.env.GROQ_API_KEY ? createGroqClient(process.env.GROQ_API_KEY) : null;
 
 // Model adapters
 class ModelAdapter {
@@ -92,6 +97,46 @@ class AnthropicAdapter extends ModelAdapter {
   }
 }
 
+class GeminiAdapter extends ModelAdapter {
+  constructor(client) {
+    super();
+    this.client = client;
+  }
+
+  async generateResponse(context, question) {
+    const prompt = `Excerpt: "${context}"
+
+Question: "${question}"
+
+Answer using only the excerpt. If insufficient, say: 'Not enough information in the selected excerpt to answer that.'`;
+    const result = await this.client.generate({ prompt });
+    return {
+      answer: (result.text || '').trim(),
+      source: 'Google Gemini'
+    };
+  }
+}
+
+class GroqAdapter extends ModelAdapter {
+  constructor(client) {
+    super();
+    this.client = client;
+  }
+
+  async generateResponse(context, question) {
+    const prompt = `Excerpt: "${context}"
+
+Question: "${question}"
+
+Answer using only the excerpt. If insufficient, say: 'Not enough information in the selected excerpt to answer that.'`;
+    const { text } = await this.client.generate({ prompt });
+    return {
+      answer: (text || '').trim(),
+      source: 'Groq'
+    };
+  }
+}
+
 // Fallback adapter for when no API keys are provided
 class FallbackAdapter extends ModelAdapter {
   async generateResponse(context, question) {
@@ -141,10 +186,18 @@ class FallbackAdapter extends ModelAdapter {
 
 // Select the appropriate model adapter
 function getModelAdapter(preferredModel) {
-  if (preferredModel === 'openai' && openai) {
+  if (preferredModel === 'gemini' && gemini) {
+    return new GeminiAdapter(gemini);
+  } else if (preferredModel === 'groq' && groq) {
+    return new GroqAdapter(groq);
+  } else if (preferredModel === 'openai' && openai) {
     return new OpenAIAdapter(openai);
   } else if (preferredModel === 'anthropic' && anthropic) {
     return new AnthropicAdapter(anthropic);
+  } else if (gemini) {
+    return new GeminiAdapter(gemini);
+  } else if (groq) {
+    return new GroqAdapter(groq);
   } else if (openai) {
     return new OpenAIAdapter(openai);
   } else if (anthropic) {
@@ -178,8 +231,8 @@ app.post('/api/ask', async (req, res) => {
       });
     }
 
-    // Create cache key
-    const cacheKey = Buffer.from(`${context}|${question}`).toString('base64');
+    // Create cache key, include model so different providers can return different answers
+    const cacheKey = Buffer.from(`${model}|${context}|${question}`).toString('base64');
     
     // Check cache first
     const cachedResponse = responseCache.get(cacheKey);
@@ -226,9 +279,11 @@ app.get('/api/health', (req, res) => {
     status: 'ok',
     timestamp: new Date().toISOString(),
     models: {
+      gemini: !!gemini,
+      groq: !!groq,
       openai: !!openai,
       anthropic: !!anthropic,
-      fallback: !openai && !anthropic
+      fallback: !gemini && !groq && !openai && !anthropic
     }
   };
   
@@ -239,6 +294,8 @@ app.get('/api/health', (req, res) => {
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
   console.log('Available models:');
+  console.log('- Gemini:', gemini ? '✓' : '✗');
+  console.log('- Groq:', groq ? '✓' : '✗');
   console.log('- OpenAI:', openai ? '✓' : '✗');
   console.log('- Anthropic:', anthropic ? '✓' : '✗');
   console.log('- Fallback:', !openai && !anthropic ? '✓' : '✗');

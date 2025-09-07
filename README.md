@@ -15,7 +15,7 @@ A modern, full-stack application that allows users to visually select regions in
 ## Tech Stack
 
 - **Frontend**: React 18+, TypeScript, Tailwind CSS, PDF.js
-- **Backend**: Node.js, Express, OpenAI API, Anthropic API
+- **Backend**: Node.js, Express, Google Gemini API, Groq API, OpenAI, Anthropic
 - **Build Tool**: Vite
 - **Icons**: Lucide React
 
@@ -36,9 +36,13 @@ cp .env.example .env
 
 Edit `.env` and add your API keys:
 ```env
-# At least one API key is required
-OPENAI_API_KEY=your_openai_api_key_here
-ANTHROPIC_API_KEY=your_anthropic_api_key_here
+# Primary providers
+GEMINI_API_KEY=your_gemini_api_key_here
+GROQ_API_KEY=your_groq_api_key_here
+
+# Optional legacy keys (still supported)
+OPENAI_API_KEY=
+ANTHROPIC_API_KEY=
 
 PORT=3001
 ```
@@ -100,7 +104,7 @@ Submit a question about selected text.
 ```json
 {
   "answer": "AI-generated answer based on the context",
-  "source": "GPT-4 Turbo"
+  "source": "Google Gemini"
 }
 ```
 
@@ -113,6 +117,8 @@ Check API status and available models.
   "status": "ok",
   "timestamp": "2024-01-15T10:30:00.000Z",
   "models": {
+    "gemini": true,
+    "groq": false,
     "openai": true,
     "anthropic": false,
     "fallback": false
@@ -153,6 +159,9 @@ src/
 └── main.tsx               # Application entry point
 
 server/
+├── providers/
+│   ├── geminiClient.js    # Gemini API client
+│   └── groqClient.js      # Groq API client
 └── index.js               # Express server with AI adapters
 ```
 

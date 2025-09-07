@@ -5,8 +5,8 @@ interface QuestionPanelProps {
   selectedText: string;
   selection: {x: number, y: number, width: number, height: number} | null;
   onClearSelection: () => void;
-  apiMode: 'fallback' | 'openai' | 'anthropic';
-  onApiModeChange: (mode: 'fallback' | 'openai' | 'anthropic') => void;
+  apiMode: 'fallback' | 'gemini' | 'groq';
+  onApiModeChange: (mode: 'fallback' | 'gemini' | 'groq') => void;
 }
 
 interface AIResponse {
@@ -88,9 +88,11 @@ export default function QuestionPanel({
 
   // Generate the prompt that will be sent to the AI
   const generatePrompt = () => {
-    if (!selectedText.trim() || !question.trim()) return '';
+    if (!question.trim()) return '';
+    const context = selectedText.trim();
+    if (!context) return '';
     
-    return `Excerpt: "${selectedText}"\n\nQuestion: "${question}"\n\nAnswer using only the excerpt. If insufficient, say: 'Not enough information in the selected excerpt to answer that.'`;
+    return `Excerpt: "${context}"\n\nQuestion: "${question}"\n\nAnswer using only the excerpt. If insufficient, say: 'Not enough information in the selected excerpt to answer that.'`;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -222,23 +224,23 @@ export default function QuestionPanel({
                 <input
                   type="radio"
                   name="apiMode"
-                  value="openai"
-                  checked={apiMode === 'openai'}
+                  value="gemini"
+                  checked={apiMode === 'gemini'}
                   onChange={(e) => onApiModeChange(e.target.value as any)}
                   className="mr-2"
                 />
-                <span className="text-sm text-gray-600 dark:text-gray-400">OpenAI GPT-4 Turbo</span>
+                <span className="text-sm text-gray-600 dark:text-gray-400">Google Gemini (default)</span>
               </label>
               <label className="flex items-center">
                 <input
                   type="radio"
                   name="apiMode"
-                  value="anthropic"
-                  checked={apiMode === 'anthropic'}
+                  value="groq"
+                  checked={apiMode === 'groq'}
                   onChange={(e) => onApiModeChange(e.target.value as any)}
                   className="mr-2"
                 />
-                <span className="text-sm text-gray-600 dark:text-gray-400">Anthropic Claude</span>
+                <span className="text-sm text-gray-600 dark:text-gray-400">Groq</span>
               </label>
             </div>
           </div>
@@ -266,7 +268,7 @@ export default function QuestionPanel({
                 <Copy className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-sm text-blue-800 dark:text-blue-200 leading-relaxed">
+            <p className="text-sm text-blue-800 dark:text-blue-200 leading-relaxed whitespace-pre-wrap break-words max-h-40 overflow-auto">
               {selectedText}
             </p>
           </div>
@@ -291,7 +293,7 @@ export default function QuestionPanel({
           <div className="flex space-x-2">
             <button
               type="submit"
-              disabled={isLoading || !selectedText.trim() || !question.trim()}
+              disabled={isLoading || !question.trim()}
               className="flex-1 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center"
             >
               {isLoading ? (
